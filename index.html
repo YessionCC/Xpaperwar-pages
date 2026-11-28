@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#101815" />
+    <title>三川会战 · 纸上战场</title>
+    <link rel="icon" href="mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="game" aria-label="纸上战场">
+      <header class="hud">
+        <div class="hud-left">
+          <button id="battleNav" class="brand" aria-label="纸上战场，返回战局">
+            <svg class="crest" viewBox="0 0 46 52" aria-hidden="true">
+              <path
+                d="M3 7l20-5 20 5v29L23 50 3 36z"
+                fill="#222d21"
+                stroke="#cbaf71"
+                stroke-width="1.6"
+              />
+              <path d="M7 10l16-4 16 4v24L23 45 7 34z" fill="none" stroke="#756343" />
+              <path d="M10 32l11-20 5 9-4 7-2-5-5 9zm12 0 8-15 9 15h-6l-3-6-4 6z" fill="#e3c785" />
+              <path d="M14 35h19l-10 7z" fill="#9f8b5e" />
+            </svg>
+          </button>
+          <div class="resources">
+            <div class="resource military" role="group" aria-label="我方兵力" title="当前兵力 / 总上限，每秒产兵">
+              <i class="resource-icon" data-icon="troops" aria-hidden="true"></i>
+              <div class="amount">
+                <strong><span id="army">36</span><span class="capacity">/<span id="capacity">64</span></span></strong><small id="armyRate">+0.56/秒</small>
+              </div>
+            </div>
+            <div class="resource economy" role="group" aria-label="我方金钱" title="我方金钱与每秒净现金流">
+              <i class="resource-icon" data-icon="coins" aria-hidden="true"></i>
+              <div class="amount">
+                <strong id="gold">68</strong><small id="goldRate">+2/秒</small>
+              </div>
+            </div>
+            <div class="resource science" role="group" aria-label="我方科研点" title="科研点与每秒净科研流">
+              <i class="resource-icon" data-icon="research" aria-hidden="true"></i>
+              <div class="amount"><strong id="research">0</strong><small id="researchRate">+0/秒</small></div>
+            </div>
+          </div>
+        </div>
+        <h1 id="mapName">三川会战</h1>
+        <div class="hud-actions">
+          <button id="territoryToggle" class="square" aria-label="全图势力范围" title="全图势力范围" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+              <path d="m2.5 5.5 6-2.5 7 3 6-2.5v15l-6 2.5-7-3-6 2.5zM8.5 3v15m7-12v15"/>
+              <path d="m3 13 4.5-3 5 2 4-4 4.5 2" stroke-dasharray="2 1.5"/>
+            </svg>
+          </button>
+          <button id="stats" class="square" aria-label="查看全局统计" title="全局统计">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M3 20h18M6 16v-5m6 5V4m6 12V8"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.4"
+                stroke-linecap="square"
+              />
+            </svg>
+          </button>
+          <div class="time"><i data-icon="clock"></i><span id="time">00:00</span></div>
+          <button id="pause" class="square" aria-label="开始战斗" title="开始 / 暂停"></button>
+          <details id="gameMenu" class="game-menu">
+            <summary class="square" aria-label="游戏菜单" title="游戏菜单">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M4 6h16M4 12h16M4 18h16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                />
+              </svg>
+            </summary>
+            <nav aria-label="游戏菜单">
+              <button id="watchNav"><i data-icon="eye"></i><span>AI 观战</span></button>
+              <button id="onlineNav"><i data-icon="radar"></i>联机对战</button>
+              <button id="changeMap"><i data-icon="layers"></i>切换地图</button>
+              <button id="testMode"><i data-icon="build"></i>测试模式</button>
+              <button id="reset"><i data-icon="reset"></i>重新开始</button>
+              <button id="help"><i data-icon="book"></i>操作指南</button>
+              <div class="menu-options">
+                <button id="sound" class="square" aria-label="开启音效" title="音效"></button
+                ><button id="full" class="square" aria-label="切换全屏" title="全屏">
+                  <i data-icon="expand"></i>
+                </button>
+              </div>
+              <small id="systemStatus">本地演习</small>
+            </nav>
+          </details>
+        </div>
+      </header>
+      <aside class="battle-tools" aria-label="科研与建设">
+        <button id="researchOpen" aria-haspopup="dialog" aria-controls="modal" title="打开科研中心"><i data-icon="research" aria-hidden="true"></i>科研中心</button>
+        <button id="foundSite" title="建造卫星地块" aria-pressed="false"><i data-icon="build"></i>卫星地块</button>
+      </aside>
+      <section class="chart" id="chart" aria-label="战术地图">
+        <canvas id="board" aria-label="从有己方士兵的地块拖至目标地块派兵"></canvas>
+        <div id="siteMenu" role="group" aria-label="地块操作" hidden>
+          <button id="siteBuild"><i data-icon="build"></i><span>建造</span></button>
+          <button id="siteUpgrade" hidden><i data-icon="chevrons"></i><span>升级</span></button>
+          <button id="siteDefense" hidden><i data-icon="shield"></i><span>防御</span></button>
+          <button id="siteLaunch" hidden><i data-icon="launch"></i><span>发射</span></button>
+          <button id="siteField" hidden><i data-icon="field"></i><span>牵制</span></button>
+          <button id="siteAbandon" title="立即放弃领地，留守部队会重新占领" hidden><i data-icon="withdraw"></i><span>弃城</span></button>
+          <button id="siteInfo"><i data-icon="info"></i><span>信息</span></button>
+        </div>
+        <div id="aimNotice" hidden><span id="aimText" role="status"></span><button id="confirmStrategic" class="primary" hidden>发射一枚</button><button id="stopBombard" hidden>停止轰炸</button><button id="cancelAim">取消</button></div>
+        <div id="locations" class="location-list" aria-label="地块列表"></div>
+        <div class="atlas-caption">
+          <div class="mode-line">
+            <span id="modeLabel">PVE 演习</span>
+          </div>
+          <div class="objective" id="objective"><i data-icon="flag"></i><span id="objectiveText">夺尽敌地，歼灭敌军</span></div>
+          <div class="opening-actions" id="opening" hidden>
+            <select id="difficulty" aria-label="AI 难度" title="AI 难度"></select>
+            <select id="rivals" aria-label="混战 AI 对手数量" title="选择互相敌对的 AI 数量">
+            </select>
+          </div>
+        </div>
+        <aside class="overview" aria-label="战场小地图">
+          <div class="overview-title">
+            <button id="fitView" title="缩放至全图" aria-label="缩放至全图">全图</button>
+            <button id="homeView" title="回到己方主城" aria-label="回到己方主城">
+              <i data-icon="focus"></i>主城
+            </button>
+          </div>
+          <canvas
+            id="mini"
+            width="288"
+            height="144"
+            title="点击或拖动小地图定位"
+            aria-label="战场全图，浅色方框为当前视野"
+          ></canvas>
+        </aside>
+        <div class="map-legend" id="legend" aria-label="阵营图例"></div>
+      </section>
+      <div class="command-dock">
+        <section class="selected-site" aria-label="选中地块">
+          <div class="site-emblem" id="buildingArt"></div>
+          <div class="site-identity">
+            <span id="nodeTeam"></span>
+            <h2 id="nodeName">青崖城</h2>
+          </div>
+          <div class="site-values">
+            <span>驻军 <b id="nodeTroops">36</b></span>
+          </div>
+          <div class="site-extra">
+            <span id="breakdown" hidden></span>
+          </div>
+        </section>
+        <section id="watchControls" class="watch-controls" aria-label="观战控制" hidden>
+          <select id="watchFaction" aria-label="观察阵营"></select>
+          <select id="watchSpeed" aria-label="播放速度"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+        </section>
+        <section id="orders" class="orders" aria-label="派兵控制">
+          <div class="dispatch-title"><i data-icon="send"></i><strong>派兵比例</strong></div>
+          <div class="segments" id="ratios" aria-label="出兵比例">
+            <button aria-pressed="false">25%</button
+            ><button class="chosen" aria-pressed="true">50%</button
+            ><button aria-pressed="false">75%</button><button aria-pressed="false">100%</button>
+          </div>
+        </section>
+        <button class="battle-log" id="logOpen" aria-label="查看战场日志">
+          <span class="log-line"
+            ><i data-icon="activity"></i><b>战报</b><time id="logTime">00:00</time></span
+          ><span id="logText" role="status">部队已就位。</span>
+        </button>
+      </div>
+      <div class="overlay" id="cover" hidden>
+        <div>
+          <i data-icon="flag"></i>
+          <h2 id="coverTitle"></h2>
+          <p id="coverText"></p>
+          <button class="primary" id="resume"></button>
+          <button id="leaveWatch" hidden>返回单人战局</button>
+        </div>
+      </div>
+      <div class="orientation" role="status">
+        <svg
+          viewBox="0 0 80 80"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+        >
+          <rect x="13" y="29" width="54" height="31" rx="4" />
+          <path d="M28 18a25 25 0 0 1 28 4m-4-9 5 10-11-1M26 64a24 24 0 0 0 17 6" />
+          <circle cx="59" cy="45" r="1" />
+        </svg>
+        <h2>请横屏作战</h2>
+        <p>旋转设备即可进入战场</p>
+      </div>
+    </main>
+    <dialog id="modal" aria-labelledby="modalTitle">
+      <div class="modal-card">
+      <div class="modalhead">
+        <h2 id="modalTitle"></h2>
+        <button class="square" aria-label="关闭" id="close"><i data-icon="x"></i></button>
+      </div>
+      <div id="modalBody"></div>
+      </div>
+    </dialog>
+    <script type="module" src="app.mjs"></script>
+  </body>
+</html>
