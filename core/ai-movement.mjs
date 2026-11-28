@@ -149,18 +149,26 @@ export function marchPlanner(s, player, travel, forts, home, row, soldier, inter
   const replacement = Math.min(70, Math.max(8, 1000 / TICK_MS / Math.max(0.01, row.troopRate)));
   const timeAt = (a,b,fraction) => travel[a.id][b.id] * (fieldClock ? fieldClock(player,a,b,fraction) : fraction);
 
+  const times = new Map();
+  function duration(a, b) {
+    if (!fieldClock) return travel[a.id][b.id];
+    const key = a.id * s.nodes.length + b.id;
+    if (!times.has(key)) times.set(key, timeAt(a, b, 1));
+    return times.get(key);
+  }
+
   function coverage(a, b) {
     const key = a.id * s.nodes.length + b.id;
     if (!windows.has(key)) {
-      const duration = timeAt(a,b,1),
+      const full = duration(a, b),
         hits = [];
-      if (Number.isFinite(duration))
+      if (Number.isFinite(full))
         for (const { n, gun } of forts) {
           if (gun.range <= 0 || gun.damage <= 0) continue;
           const range = inRange(s, a, b, n, gun.range);
           if (!range) continue;
           const entry = Math.max(1, Math.ceil(timeAt(a,b,range[0])));
-          const exit = Math.min(duration - gun.flight - 1, Math.floor(timeAt(a,b,range[1])));
+          const exit = Math.min(full - gun.flight - 1, Math.floor(timeAt(a,b,range[1])));
           if (exit < entry) continue;
           const ready = (n.building === 'capital' ? n.nextInterceptTick : n.nextShotTick) - s.tick;
           hits.push({ entry, exit, ready, gun });
@@ -191,10 +199,39 @@ export function marchPlanner(s, player, travel, forts, home, row, soldier, inter
     }
     return Math.min(count, casualties);
   }
+  // Every relay costs at least one order interval. Ignore fields, losses
+  // and the wait for the column's tail to get a lower bound for all sizes.
+  // Keep the original discovery order when comparing competitive routes.
+  const boundsByTarget = new Map();
+  function travelBounds(to) {
+    if (boundsByTarget.has(to.id)) return boundsByTarget.get(to.id);
+    const distance = travel.map(row => row[to.id]);
+    const pending = new Set(relays);
+    pending.delete(to);
+    while (pending.size) {
+      let next, shortest = Infinity;
+      for (const site of pending) {
+        if (distance[site.id] < shortest) {
+          next = site;
+          shortest = distance[site.id];
+        }
+      }
+      if (!next) break;
+      pending.delete(next);
+      for (let i = 0; i < distance.length; i++)
+        distance[i] = Math.min(distance[i], travel[i][next.id] + interval + shortest);
+    }
+    boundsByTarget.set(to.id, distance);
+    return distance;
+  }
+
+  const relayExits = [];
   function route(from, to, count) {
-    const key = [from.id, to.id, count].join('/');
-    if (plans.has(key)) return plans.get(key);
-    const directTime = timeAt(from,to,1);
+    let byCount = plans.get(count);
+    if (!byCount) plans.set(count, byCount = new Map());
+    const key = from.id * s.nodes.length + to.id;
+    if (byCount.has(key)) return byCount.get(key);
+    const directTime = duration(from, to);
     const exposed = forts.length && coverage(from, to).length;
     const hp = forts.length ? columnHP(from, count) : soldier.hp;
     const directLoss = exposed ? losses(from, to, count, hp) : 0;
@@ -205,43 +242,60 @@ export function marchPlanner(s, player, travel, forts, home, row, soldier, inter
       fee: marchPrice(s, player, from, to, count),
     };
     if (directTime === travel[from.id][to.id] && Number.isFinite(directTime) && !directLoss) {
-      plans.set(key, direct);
+      byCount.set(key, direct);
+      return direct;
+    }
+    const minimum = travelBounds(to);
+    if (!Number.isFinite(minimum[from.id])) {
+      byCount.set(key, direct);
       return direct;
     }
     const riskCost = replacement + 110 / Math.max(1, count);
-    const best = new Map([[from.id, { first: from, ticks: 0, lost: 0, fee: 0, weight: 0 }]]);
-    const visited = new Set();
+    const best = [];
+    best[from.id] = { first: from, ticks: 0, lost: 0, fee: 0, weight: 0 };
+    const discovered = [from], visited = new Uint8Array(s.nodes.length);
     let chosen = direct,
       bound = directTime + directLoss * riskCost;
     for (;;) {
       let via, label;
-      for (const [id, option] of best)
-        if (!visited.has(id) && option.weight < bound && (!label || option.weight < label.weight)) {
-          via = s.nodes[id];
+      for (const site of discovered) {
+        const option = best[site.id];
+        if (!visited[site.id] && option.weight < bound && (!label || option.weight < label.weight)) {
+          via = site;
           label = option;
         }
+      }
       if (!via) break;
-      visited.add(via.id);
-      for (const dest of [...relays, to]) {
-        if (dest === via || visited.has(dest.id) || !Number.isFinite(travel[via.id][dest.id])) continue;
-        const alive = Math.max(1, Math.round(count - label.lost));
-        const wait = via === from ? 0 : interval + Math.ceil(departureDelay(alive - 1));
-        const start = label.ticks + wait;
+      visited[via.id] = 1;
+      const alive = Math.max(1, Math.round(count - label.lost));
+      const wait = via === from ? 0 : interval + Math.ceil(departureDelay(alive - 1));
+      const start = label.ticks + wait;
+      const earliestWeight = start + label.lost * riskCost;
+      const cash = row.gold + (Math.max(0, row.goldRate) * start * TICK_MS) / 1000;
+      const exits = relayExits[via.id] ??= relays.filter(n => n !== via && Number.isFinite(travel[via.id][n.id]));
+      for (let i = 0; i <= exits.length; i++) {
+        const dest = i === exits.length ? to : exits[i];
+        const leg = travel[via.id][dest.id];
+        if (visited[dest.id] || !Number.isFinite(leg + minimum[dest.id])) continue;
+        if (earliestWeight + leg + minimum[dest.id] > bound + 1e-8) continue;
         const lost = Math.min(count, label.lost + losses(via, dest, alive, hp, start));
         if (lost >= count) continue;
-        const ticks = start + timeAt(via,dest,1),
+        const ticks = start + duration(via, dest),
           weight = ticks + lost * riskCost;
-        if (weight >= bound || weight >= (best.get(dest.id)?.weight ?? Infinity)) continue;
+        if (weight >= bound || weight >= (best[dest.id]?.weight ?? Infinity)) continue;
         const fee = label.fee + marchPrice(s, player, via, dest, alive);
-        if (fee > row.gold + (Math.max(0, row.goldRate) * start * TICK_MS) / 1000) continue;
+        if (fee > cash) continue;
         const candidate = { first: via === from ? dest : label.first, ticks, lost, fee, weight };
         if (dest === to) {
           chosen = candidate;
           bound = weight;
-        } else best.set(dest.id, candidate);
+        } else {
+          if (!best[dest.id]) discovered.push(dest);
+          best[dest.id] = candidate;
+        }
       }
     }
-    plans.set(key, chosen);
+    byCount.set(key, chosen);
     return chosen;
   }
   return { route, directLoss: (a, b, count) => (forts.length ? losses(a, b, count, columnHP(a, count)) : 0) };

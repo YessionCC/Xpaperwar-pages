@@ -1,3 +1,4 @@
+import { SoldierRaster } from './soldier-raster.mjs';
 import { TerritoryLayer } from './territory-layer.mjs';
 import { drawTerrain } from './terrain.mjs';
 import { drawMissileFlight, drawMissileImpact, drawStrategicFlight, drawStrategicImpact } from './missile-effects.mjs';
@@ -463,6 +464,8 @@ export class Board {
     if (tick === 0 && !s.fleets.length) this.orbitOffset = artTime / TICK_MS;
     const c = this.c,
       scale = this.size();
+    this.zoomChanged = this.lastDrawSize !== scale;
+    this.lastDrawSize = scale;
     c.clearRect(0, 0, this.w, this.h);
     if (this.placing || this.showTerritory) this.drawTerritory(this.placing ? this.session().state : s);
     this.drawRanges(s, tick);
@@ -754,6 +757,14 @@ export class Board {
     const c = this.c,
       center = this.point(n),
       diameter = 10 * size;
+    const sx = this.canvas.width / this.w, sy = this.canvas.height / this.h;
+    let raster;
+    if (!this.zoomChanged && diameter * Math.max(sx, sy) <= 12 && n.troops.some(count => count >= 70)) {
+      raster = this.garrisonRaster ??= new SoldierRaster();
+      // Include the outermost orbit lane and the full sprite.
+      const reach = (radius(n) + 20) * size;
+      raster.begin(center.x - reach, center.y - reach, center.x + reach, center.y + reach, diameter, sx, sy);
+    }
     for (let faction = 0; faction < n.units.length; faction++) {
       if (!n.units[faction].length) continue;
       for (const u of n.units[faction]) {
@@ -764,6 +775,10 @@ export class Board {
           offset.x = mix(idle.x, offset.x, tick / 5);
           offset.y = mix(idle.y, offset.y, tick / 5);
         }
+        if (raster) {
+          raster.add(soldierImage(faction, u), center.x + offset.x, center.y + offset.y);
+          continue;
+        }
         c.drawImage(
           soldierImage(faction, u),
           center.x + offset.x - diameter / 2,
@@ -773,6 +788,7 @@ export class Board {
         );
       }
     }
+    raster?.draw(c);
   }
 
   drawFleet(s, fleet, tick, size, fallen, tracks) {
@@ -793,6 +809,17 @@ export class Board {
       length = Math.hypot(dx, dy) || 1;
     const diameter = size * 11;
     const c = this.c;
+    let raster;
+    const sx = this.canvas.width / this.w, sy = this.canvas.height / this.h;
+    if (!this.zoomChanged && diameter * Math.max(sx, sy) <= 12 && fleet.units.length >= 40) {
+      const left = Math.min(a.x, b.x) - margin, top = Math.min(a.y, b.y) - margin;
+      const right = Math.max(a.x, b.x) + margin, bottom = Math.max(a.y, b.y) + margin;
+      const area = (right - left) * (bottom - top) * sx * sy;
+      if (area <= Math.min(65536, 100 * fleet.units.length)) {
+        raster = this.columnRaster ??= new SoldierRaster();
+        raster.begin(left, top, right, bottom, diameter, sx, sy);
+      }
+    }
     let markedX, markedY;
     c.beginPath();
     // Each soldier follows its simulation departure and arrival ticks. Offset
@@ -814,7 +841,9 @@ export class Board {
         c.moveTo(x - (dx / length) * tail, y - (dy / length) * tail);
         c.lineTo(x, y);
       }
-      c.drawImage(soldierImage(fleet.player, unit, slowed), x - diameter / 2, y - diameter / 2, diameter, diameter);
+      const sprite = soldierImage(fleet.player, unit, slowed);
+      if (raster) raster.add(sprite, x, y);
+      else c.drawImage(sprite, x - diameter / 2, y - diameter / 2, diameter, diameter);
       // Anchor the shared symbol above the formation so it leaves faction colors visible.
       // Each slowed soldier also carries the smaller mark in its cached sprite.
       if (slowed && (markedY === undefined || y < markedY) && x >= 0 && x <= this.w && y >= 0 && y <= this.h) {
@@ -822,6 +851,7 @@ export class Board {
         markedY = y;
       }
     }
+    raster?.draw(c);
     c.strokeStyle = colors[fleet.player] + '63';
     c.lineWidth = 1.5 * size;
     c.stroke();

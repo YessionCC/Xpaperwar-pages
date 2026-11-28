@@ -1,3 +1,4 @@
+import { copyBattleState } from './copy-state.mjs';
 import { buildingSpec } from './buildings.mjs';
 import { missileLift, missilePoint, pursue } from './air-defense.mjs';
 import { blastBudget, departureDelay, earliestArrival, routeDistance, worldDistance } from './ranged.mjs';
@@ -131,7 +132,7 @@ function fireForecast(ctx) {
     ticks = Math.min(ticks, 180);
     let entry = byLauncher.get(omit);
     if (!entry || entry.elapsed > ticks) {
-      const state = structuredClone(ctx.s);
+      const state = copyBattleState(ctx.s);
       state.events = [];
       if (omit !== null) state.nodes[omit].missileTarget = null;
       entry = { state, elapsed: 0 };

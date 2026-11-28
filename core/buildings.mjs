@@ -151,11 +151,22 @@ export function maxTurretSlots(kind, satellite = false) {
   const base = turretLimit(kind,satellite);
   return base ? base + 1 : 0;
 }
+
+// Normal matches share one rule table. Test matches edit their table in place.
+const standardSpecs = Object.fromEntries(Object.keys(BUILDINGS).map(kind => [
+  kind, (levelsByKind[kind] ?? [null]).map((_, i) => levelSpec(kind, BUILDINGS, i + 1)),
+]));
+
 export function buildingSpec(node, state, level = node.level ?? 1) {
-  const table = buildingTable(state), base = table[node.building ?? 'empty'];
-  const tier = levelsByKind[node.building]?.[level - 1];
+  const kind = node.building ?? 'empty';
+  if (!state?.testBuildings) return standardSpecs[kind]?.[level - 1] ?? BUILDINGS[kind];
+  return levelSpec(kind, state.testBuildings, level);
+}
+
+function levelSpec(kind, table, level) {
+  const base = table[kind], tier = levelsByKind[kind]?.[level - 1];
   if (!tier || level === 1) return base;
-  if (node.building !== 'capital') {
+  if (kind !== 'capital') {
     const spec = { ...base, capacity: Math.round(base.capacity * tier.capacity),
       capture: Math.round(base.capture * tier.capture) };
     if (base.goldTicks) spec.gold = Math.round(base.gold * tier.output);

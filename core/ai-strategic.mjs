@@ -40,9 +40,14 @@ export function strategicPlanner(ctx, horizon, reserve, armyWeight, cashWeight) 
       return {n,recruitRate,civilRate:money + science};
     });
     clusters = sites.filter(n => (n.owner != null && n.owner !== player && siegePoints(n)>0) ||
-      n.troops.some((count,id) => id !== player && count)).map(target => ({target,
-      nearby:data.map(site => ({...site,falloff:1-worldDistance(s,target,site.n)/weapon.radius}))
-        .filter(site => site.falloff>0)}));
+      n.troops.some((count,id) => id !== player && count)).map(target => {
+      const nearby = [];
+      for (const site of data) {
+        const falloff = 1 - worldDistance(s, target, site.n) / weapon.radius;
+        if (falloff > 0) nearby.push({ n: site.n, recruitRate: site.recruitRate, civilRate: site.civilRate, falloff });
+      }
+      return {target, nearby};
+    });
     return clusters;
   }
 

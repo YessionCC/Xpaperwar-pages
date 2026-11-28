@@ -30,7 +30,7 @@ function pay(player, source) {
 // An editor-sized circle can fit inside a single step. Traverse just the
 // covered portions of that step, charging a layer only if the soldier reaches it.
 function crossSmallField(s, nearby, start, end, layer) {
-  const sx = WORLD_ASPECT*s.distanceScale.x, sy = s.distanceScale.y;
+  const sx = WORLD_ASPECT * s.distanceScale.x, sy = s.distanceScale.y;
   const dx = (end.x-start.x)*sx, dy = (end.y-start.y)*sy, length2 = dx*dx+dy*dy;
   const cuts = [0,1], spans = [];
   for (const source of nearby) {
@@ -76,6 +76,15 @@ function walkFields(s, emitters, layer, mode) {
     // endpoint offsets and the sinusoidal spread. Normal circles are wider.
     const maxStep = (worldDistance(s,from,to) + 6*margin + 30/REFERENCE_PIXELS_PER_UNIT)/fleet.duration;
     const narrow = nearby.filter(e => e.field.range <= maxStep);
+    const sx = WORLD_ASPECT * s.distanceScale.x, sy = s.distanceScale.y;
+    const dx = (to.x - from.x) * sx, dy = (to.y - from.y) * sy;
+    // A soldier's orbit and lane offset together fit inside margin. Points
+    // on either side of this boundary band have a known membership.
+    const bands = nearby.map(source => ({
+      source, x: (source.node.x - from.x) * sx, y: (source.node.y - from.y) * sy,
+      outside: (source.field.range + margin) ** 2,
+      inside: Math.max(0, source.field.range - margin) ** 2,
+    }));
     for (let i = 0; i < fleet.units.length; i++) {
       const unit = fleet.units[i], rank = fleet.ranks[i];
       const launch = fleet.start + departureDelay(rank), begin = Math.max(s.tick - 1, launch);
@@ -88,15 +97,23 @@ function walkFields(s, emitters, layer, mode) {
       // Use the position actually reached. A full-speed trial midpoint can
       // jump into a second circle while the first still holds the soldier outside.
       const elapsed = begin-launch-(unit.marchDelay ?? 0);
-      const position = marchPosition(s,fleet,rank,unit.id,begin,unit,elapsed);
+      const t = Math.max(0, Math.min(1, elapsed / fleet.duration));
+      let position = narrow.length ? marchPosition(s,fleet,rank,unit.id,begin,unit,elapsed) : null;
       let speed = 1;
       if (narrow.length && narrow.some(e => worldDistance(s,e.node,position) <= e.field.range+maxStep)) {
         if (mode === 'contacts') return false;
         const end = marchPosition(s,fleet,rank,unit.id,s.tick,unit,elapsed+s.tick-begin);
         speed = crossSmallField(s,nearby,position,end,layer);
       } else {
-        for (const e of nearby) {
-          if (worldDistance(s,e.node,position) > e.field.range) continue;
+        const x = t * dx, y = t * dy;
+        for (const band of bands) {
+          const d2 = (band.x - x) ** 2 + (band.y - y) ** 2;
+          if (d2 > band.outside) continue;
+          const e = band.source;
+          if (d2 >= band.inside) {
+            position ??= marchPosition(s,fleet,rank,unit.id,begin,unit,elapsed);
+            if (worldDistance(s,e.node,position) > e.field.range) continue;
+          }
           speed = layer(e,speed,unit);
           if (speed <= MIN_STACKED_FIELD_SPEED) break;
         }

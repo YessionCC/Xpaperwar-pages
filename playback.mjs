@@ -1,17 +1,5 @@
 import { TICK_MS } from './core/game.mjs';
-
-// Local battle state is a tree of plain records, arrays and scalar values.
-// Copy mutable children while keeping the efficient shallow copy for soldier records.
-function copyLocalFrame(value) {
-  if (value === null || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.map(copyLocalFrame);
-  const copy = { ...value };
-  for (const key in copy) {
-    const field = copy[key];
-    if (field !== null && typeof field === 'object') copy[key] = copyLocalFrame(field);
-  }
-  return copy;
-}
+import { copyBattleState } from './core/copy-state.mjs';
 
 // Keep confirmed impact effects in display snapshots after the simulation discards the round.
 const MISSILE_AFTERGLOW_TICKS = 12;
@@ -36,7 +24,7 @@ export class Playback {
   }
   pushLocal(state) {
     // At an exact tick boundary sample() can also reference the preceding tick.
-    this.push(copyLocalFrame(state), 3);
+    this.push(copyBattleState(state), 3);
   }
   push(state, capacity = 12) {
     const last = this.frames.at(-1);

@@ -1,3 +1,4 @@
+import { copyBattleState } from './copy-state.mjs';
 import { routeDistance, worldDistance, siteRadius, REFERENCE_PIXELS_PER_UNIT } from './ranged.mjs';
 import { FIELD_RADIUS } from './territory.mjs';
 import { buildingSpec } from './buildings.mjs';
@@ -48,7 +49,7 @@ export function projectFront(state, ids) {
     )
       sites.push(n.id);
   const localId = new Map(sites.map((id, i) => [id, i]));
-  const region = structuredClone({
+  const region = copyBattleState({
     tick: state.tick,
     testBuildings: state.testBuildings,
     nativeSiteCount: state.nativeSiteCount ?? state.nodes.filter(n => !n.satellite).length,
@@ -123,7 +124,7 @@ export function forecastAssault(ctx, order, support) {
     const kills = front.players.reduce((sum,p) => sum + (p.id === player ? 0 : p.casualties - casualties[p.id]),0);
     return { owner:goal.owner, points:siegePoints(goal), friendly, enemy, losses, kills };
   }
-  const hold = simulate(structuredClone(region),false);
+  const hold = simulate(copyBattleState(region),false);
   const attack = simulate(region,true);
   const gained = Number(attack.owner === player) - Number(hold.owner === player);
   const left = Math.max(1, target.maxCapture + (target.wallHP ?? 0));
